@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,7 +9,7 @@ plugins {
 // Google Places API key, used to show opening hours. Read from local.properties
 // (PLACES_API_KEY=...) or the PLACES_API_KEY environment variable. Optional.
 val placesApiKey: String = run {
-    val props = java.util.Properties()
+    val props = Properties()
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { props.load(it) }
     props.getProperty("PLACES_API_KEY") ?: System.getenv("PLACES_API_KEY") ?: ""
