@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -187,6 +190,7 @@ fun PickerScreen(
                         pickedCategoryId = category.id
                     },
                     enabled = list.isNotEmpty(),
+                    colors = categoryButtonColors(category),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
@@ -206,6 +210,16 @@ fun PickerScreen(
             }
         }
     }
+}
+
+/** The category's chosen button and text colors, or the theme's where none is set. */
+@Composable
+fun categoryButtonColors(category: Category): ButtonColors {
+    val defaults = ButtonDefaults.buttonColors()
+    return ButtonDefaults.buttonColors(
+        containerColor = category.buttonColor?.let { Color(it) } ?: defaults.containerColor,
+        contentColor = category.textColor?.let { Color(it) } ?: defaults.contentColor,
+    )
 }
 
 @Composable

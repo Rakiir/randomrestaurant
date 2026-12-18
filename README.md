@@ -10,6 +10,7 @@ Pick a category (like a part of town) and the app suggests a random restaurant t
 Tap the settings button in the bottom right to:
 
 + Add new categories, and rename or delete them. Each category has an area (like "Columbus, OH") that's added to Google searches so the nearby restaurant is found.
++ Pick the color of each category's button and its text (tap the pencil next to the category).
 + Hide a category so its button doesn't show on the main screen, without losing its restaurants.
 + Add or remove restaurants in each category.
 

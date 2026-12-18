@@ -9,6 +9,7 @@ import org.json.JSONObject
  *
  * [searchArea] is added to Google searches so "Milanos" finds the one nearby.
  * Hidden categories keep their restaurants but don't get a button.
+ * [buttonColor] and [textColor] are ARGB colors for its button; null uses the app's theme.
  */
 data class Category(
     val id: String,
@@ -16,7 +17,16 @@ data class Category(
     val searchArea: String,
     val restaurants: List<String>,
     val hidden: Boolean = false,
+    val buttonColor: Int? = null,
+    val textColor: Int? = null,
 )
+
+/** Colors offered for buttons and their text, as ARGB. */
+val colorChoices: List<Int> = listOf(
+    0xFF1976D2, 0xFF303F9F, 0xFF7B1FA2, 0xFFC2185B, 0xFFD32F2F, 0xFFF57C00, 0xFFFFA000,
+    0xFFAFB42B, 0xFF388E3C, 0xFF00796B, 0xFF0097A7, 0xFF5D4037, 0xFF616161, 0xFF000000,
+    0xFFFFFFFF, 0xFFFFF9C4, 0xFFFFCDD2, 0xFFC8E6C9, 0xFFBBDEFB, 0xFFE1BEE7, 0xFFFFE0B2,
+).map { it.toInt() }
 
 /**
  * The categories the app starts with. People can add, edit, hide and delete
@@ -101,6 +111,10 @@ fun encodeCategories(categories: List<Category>): String {
                 .put("searchArea", c.searchArea)
                 .put("restaurants", JSONArray(c.restaurants))
                 .put("hidden", c.hidden)
+                .apply {
+                    c.buttonColor?.let { put("buttonColor", it) }
+                    c.textColor?.let { put("textColor", it) }
+                }
         )
     }
     return array.toString()
@@ -117,6 +131,8 @@ fun decodeCategories(json: String): List<Category> {
             searchArea = o.optString("searchArea"),
             restaurants = List(restaurants.length()) { restaurants.getString(it) },
             hidden = o.optBoolean("hidden", false),
+            buttonColor = if (o.has("buttonColor")) o.getInt("buttonColor") else null,
+            textColor = if (o.has("textColor")) o.getInt("textColor") else null,
         )
     }
 }

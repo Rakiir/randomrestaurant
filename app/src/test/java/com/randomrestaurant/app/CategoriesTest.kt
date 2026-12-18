@@ -12,6 +12,7 @@ class CategoriesTest {
         val categories = listOf(
             Category("a", "Downtown", "Columbus, OH", listOf("Lily's Bistro", "What \"the\" Pho")),
             Category("b", "Short North", "", emptyList(), hidden = true),
+            Category("c", "Dublin", "Dublin, OH", listOf("Tucci's"), buttonColor = 0xFFD32F2F.toInt(), textColor = 0xFFFFFFFF.toInt()),
         )
         assertEquals(categories, decodeCategories(encodeCategories(categories)))
     }
