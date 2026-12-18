@@ -16,7 +16,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -27,7 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = RestaurantStore(applicationContext)
+        val store = CategoryStore(applicationContext)
         val places = PlacesClient(BuildConfig.PLACES_API_KEY)
         setContent {
             RandomRestaurantTheme {
@@ -48,32 +47,23 @@ fun RandomRestaurantTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun RandomRestaurantApp(store: RestaurantStore, places: PlacesClient) {
-    // Each location's current restaurant list, as edited in settings.
-    val lists = remember {
-        mutableStateMapOf<String, List<String>>().apply {
-            locations.forEach { put(it.name, store.load(it)) }
-        }
-    }
+fun RandomRestaurantApp(store: CategoryStore, places: PlacesClient) {
+    var categories by remember { mutableStateOf(store.load()) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     if (showSettings) {
         BackHandler { showSettings = false }
         SettingsScreen(
-            lists = lists,
-            onChange = { location, newList ->
-                lists[location.name] = newList
-                store.save(location, newList)
-            },
-            onReset = { location ->
-                store.reset(location)
-                lists[location.name] = location.restaurants
+            categories = categories,
+            onChange = { updated ->
+                categories = updated
+                store.save(updated)
             },
             onBack = { showSettings = false },
         )
     } else {
         PickerScreen(
-            lists = lists,
+            categories = categories,
             places = places,
             onOpenSettings = { showSettings = true },
         )

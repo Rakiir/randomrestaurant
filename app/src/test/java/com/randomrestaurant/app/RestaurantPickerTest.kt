@@ -33,8 +33,8 @@ class RestaurantPickerTest {
     }
 
     @Test
-    fun everyLocationHasRestaurants() {
-        assertTrue(locations.isNotEmpty())
-        locations.forEach { assertTrue(it.name, it.restaurants.isNotEmpty()) }
+    fun everyDefaultCategoryHasRestaurants() {
+        assertTrue(defaultCategories.isNotEmpty())
+        defaultCategories.forEach { assertTrue(it.name, it.restaurants.isNotEmpty()) }
     }
 }

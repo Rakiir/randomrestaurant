@@ -37,7 +37,7 @@ class PlacesClient(private val apiKey: String) {
                 "places.id,places.displayName,places.formattedAddress,places.regularOpeningHours.weekdayDescriptions",
             )
             val body = JSONObject()
-                .put("textQuery", "$restaurant, $area")
+                .put("textQuery", searchQuery(restaurant, area))
                 .put("pageSize", 1)
                 .toString()
             connection.outputStream.use { it.write(body.toByteArray()) }

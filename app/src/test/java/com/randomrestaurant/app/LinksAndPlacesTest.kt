@@ -30,6 +30,12 @@ class LinksAndPlacesTest {
     }
 
     @Test
+    fun blankAreaIsLeftOut() {
+        assertEquals("Thai 9", searchQuery("Thai 9", "  "))
+        assertEquals("https://www.google.com/search?q=Thai%209%20menu", menuUrl("Thai 9", ""))
+    }
+
+    @Test
     fun parsesPlaceWithHours() {
         val json = """
             {"places":[{

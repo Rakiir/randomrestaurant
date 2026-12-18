@@ -63,19 +63,19 @@ sealed interface HoursState {
 
 @Composable
 fun PickerScreen(
-    lists: Map<String, List<String>>,
+    categories: List<Category>,
     places: PlacesClient,
     onOpenSettings: () -> Unit,
 ) {
     var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var pickedLocation by rememberSaveable { mutableStateOf<String?>(null) }
-    // Remembers the last pick per location so the same place never comes up twice in a row.
+    var pickedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Remembers the last pick per category so the same place never comes up twice in a row.
     val lastPicks = remember { mutableStateMapOf<String, Int>() }
     // Google lookups already done this session, so re-picking a place doesn't fetch again.
     val lookups = remember { mutableStateMapOf<String, HoursState>() }
 
-    val location = locations.firstOrNull { it.name == pickedLocation }
-    val restaurant = pickedName
+    val location = categories.firstOrNull { it.id == pickedCategoryId }
+    val restaurant = pickedName?.takeIf { location != null }
     val lookupKey = if (restaurant != null && location != null) "$restaurant|${location.searchArea}" else null
 
     LaunchedEffect(lookupKey) {
@@ -151,7 +151,7 @@ fun PickerScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = when {
-                            location == null -> "Can't decide? Pick a location below."
+                            location == null -> "Can't decide? Pick a category below."
                             address != null -> address
                             else -> "in ${location.name}"
                         },
@@ -170,14 +170,21 @@ fun PickerScreen(
 
             Spacer(Modifier.height(32.dp))
 
-            locations.forEach { loc ->
-                val list = lists[loc.name].orEmpty()
+            val visible = categories.filter { !it.hidden }
+            if (visible.isEmpty()) {
+                Note(
+                    if (categories.isEmpty()) "No categories yet. Tap settings to add one."
+                    else "All categories are hidden. Tap settings to show one."
+                )
+            }
+            visible.forEachIndexed { i, category ->
+                val list = category.restaurants
                 Button(
                     onClick = {
-                        val index = pickIndex(list.size, lastPicks[loc.name])
-                        lastPicks[loc.name] = index
+                        val index = pickIndex(list.size, lastPicks[category.id])
+                        lastPicks[category.id] = index
                         pickedName = list[index]
-                        pickedLocation = loc.name
+                        pickedCategoryId = category.id
                     },
                     enabled = list.isNotEmpty(),
                     modifier = Modifier
@@ -186,13 +193,13 @@ fun PickerScreen(
                         .height(56.dp),
                 ) {
                     Icon(
-                        painter = painterResource(loc.icon),
+                        painter = painterResource(categoryIcon(i)),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (list.isEmpty()) "${loc.name} (no restaurants)" else loc.name,
+                        if (list.isEmpty()) "${category.name} (no restaurants)" else category.name,
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
@@ -202,7 +209,7 @@ fun PickerScreen(
 }
 
 @Composable
-private fun PickedDetails(restaurant: String, location: Location, hours: HoursState?) {
+private fun PickedDetails(restaurant: String, location: Category, hours: HoursState?) {
     val context = LocalContext.current
     val placeId = (hours as? HoursState.Loaded)?.details?.placeId
 

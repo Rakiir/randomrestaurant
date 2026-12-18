@@ -1,13 +1,19 @@
 # randomrestaurant
 An Android app to solve the "I don't know, where do you want to eat" issue my girlfriend and I have.
 
-Pick a location and the app suggests a random restaurant there. It never suggests the same place twice in a row. For the picked restaurant you get:
+Pick a category (like a part of town) and the app suggests a random restaurant there. It never suggests the same place twice in a row. For the picked restaurant you get:
 
 + **Directions**, which opens Google Maps with directions to it.
 + **Menu**, which opens a Google search for its menu.
 + **Hours** for every day of the week, from Google (needs a Places API key, see below).
 
-Tap the settings button in the bottom right to add or remove restaurants for each location. Your changes are saved on the phone, and **Reset to defaults** brings back the original list.
+Tap the settings button in the bottom right to:
+
++ Add new categories, and rename or delete them. Each category has an area (like "Columbus, OH") that's added to Google searches so the nearby restaurant is found.
++ Hide a category so its button doesn't show on the main screen, without losing its restaurants.
++ Add or remove restaurants in each category.
+
+Your changes are saved on the phone.
 
 ## Get the APK
 Every push runs the **Android build** GitHub Action. Open the run under the repository's **Actions** tab, download the `random-restaurant-debug-apk` artifact, and install `app-debug.apk` on your phone (you may need to allow installs from unknown sources).
@@ -32,5 +38,5 @@ Open the project in Android Studio and press Run, or from the command line:
 
 The APK is written to _app/build/outputs/apk/debug/app-debug.apk_.
 
-## Customize the starting lists
-Edit _app/src/main/java/com/randomrestaurant/app/Restaurants.kt_. Each `Location` has a name, an icon, a search area (added to Google searches so the nearby restaurant is found) and its starting list of restaurants. You can add or remove whole locations there; each location gets its own button.
+## Change the starting categories
+Edit `defaultCategories` in _app/src/main/java/com/randomrestaurant/app/Categories.kt_. These are what the app starts with on a fresh install; after that, changes are made in the app's settings.
