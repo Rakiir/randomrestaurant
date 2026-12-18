@@ -1,39 +1,45 @@
 package com.randomrestaurant.app
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -41,34 +47,61 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
+
+/** A restaurant being added (index null) or confirmed (index of the entry to replace). */
+private data class AddressSearch(val categoryId: String, val name: String, val index: Int?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    categories: List<Category>,
-    onChange: (List<Category>) -> Unit,
+    data: AppData,
+    places: PlacesClient,
+    backupName: String?,
+    onChange: (AppData) -> Unit,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onStopBackup: () -> Unit,
     onBack: () -> Unit,
 ) {
-    // Which dialog is open: "new" to add a category, or a category id to edit or delete.
+    val context = LocalContext.current
+    val categories = data.categories
+    // Which dialog is open: NEW to add a category, or a category id to edit or delete.
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var addressSearch by remember { mutableStateOf<AddressSearch?>(null) }
 
-    fun update(category: Category) = onChange(categories.map { if (it.id == category.id) category else it })
+    fun setCategories(updated: List<Category>) = onChange(data.copy(categories = updated))
+    fun update(category: Category) = setCategories(categories.map { if (it.id == category.id) category else it })
+
+    /** Adds a restaurant, or tells the person it's already there. True if added. */
+    fun add(category: Category, restaurant: Restaurant): Boolean {
+        val updated = addRestaurant(category.restaurants, restaurant)
+        if (updated == null) {
+            if (restaurant.name.isNotBlank()) toast(context, "${restaurant.name.trim()} is already on the list")
+            return false
+        }
+        update(category.copy(restaurants = updated))
+        return true
+    }
 
     Scaffold(
         topBar = {
@@ -94,6 +127,14 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            item(key = "picking") {
+                PickingSettings(data, places.isConfigured, onChange)
+                HorizontalDivider()
+            }
+            item(key = "backup") {
+                BackupSettings(backupName, onCreateBackup, onRestoreBackup, onStopBackup)
+                HorizontalDivider()
+            }
             if (categories.isEmpty()) {
                 item {
                     Text(
@@ -103,35 +144,37 @@ fun SettingsScreen(
                     )
                 }
             }
-            categories.forEach { category ->
+            categories.forEachIndexed { position, category ->
                 item(key = "header:${category.id}") {
                     CategoryHeader(
                         category = category,
+                        canMoveUp = position > 0,
+                        canMoveDown = position < categories.lastIndex,
+                        onMove = { offset -> setCategories(categories.move(position, offset)) },
                         onToggleHidden = { update(category.copy(hidden = !category.hidden)) },
                         onEdit = { editingId = category.id },
                         onDelete = { deletingId = category.id },
                         onAdd = { name ->
-                            val updated = addRestaurant(category.restaurants, name)
-                            if (updated != null) update(category.copy(restaurants = updated))
-                            updated != null
+                            if (places.isConfigured) {
+                                addressSearch = AddressSearch(category.id, name.trim(), index = null)
+                                true
+                            } else {
+                                add(category, Restaurant(name))
+                            }
                         },
                     )
                 }
-                items(category.restaurants, key = { "${category.id}:$it" }) { restaurant ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(restaurant, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { update(category.copy(restaurants = category.restaurants - restaurant)) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove $restaurant")
-                        }
-                    }
+                itemsIndexed(category.restaurants, key = { i, _ -> "${category.id}:$i" }) { i, restaurant ->
+                    RestaurantRow(
+                        restaurant = restaurant,
+                        canConfirm = places.isConfigured,
+                        onConfirm = { addressSearch = AddressSearch(category.id, restaurant.name, index = i) },
+                        onRemove = {
+                            update(category.copy(restaurants = category.restaurants.filterIndexed { j, _ -> j != i }))
+                        },
+                    )
                 }
                 item(key = "footer:${category.id}") {
-                    val defaults = defaultCategories.firstOrNull { it.id == category.id }
                     if (category.restaurants.isEmpty()) {
                         Text(
                             "No restaurants yet.",
@@ -139,18 +182,41 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (defaults != null && defaults.restaurants != category.restaurants) {
-                        TextButton(
-                            onClick = { update(category.copy(restaurants = defaults.restaurants)) },
-                            modifier = Modifier.padding(start = 12.dp),
-                        ) { Text("Reset to the original restaurants") }
-                    }
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider()
                 }
             }
             // Room so the last rows aren't covered by the Add category button.
             item { Spacer(Modifier.height(88.dp)) }
+        }
+    }
+
+    addressSearch?.let { search ->
+        val category = categories.firstOrNull { it.id == search.categoryId }
+        if (category == null) {
+            addressSearch = null
+        } else {
+            AddressPickerDialog(
+                places = places,
+                name = search.name,
+                area = category.searchArea,
+                confirming = search.index != null,
+                onPick = { picked ->
+                    val index = search.index
+                    if (index == null) {
+                        add(category, picked)
+                    } else {
+                        val others = category.restaurants.filterIndexed { j, _ -> j != index }
+                        if (addRestaurant(others, picked) == null) {
+                            toast(context, "${picked.name} is already on the list")
+                        } else {
+                            update(category.copy(restaurants = category.restaurants.mapIndexed { j, r -> if (j == index) picked else r }))
+                        }
+                    }
+                    addressSearch = null
+                },
+                onDismiss = { addressSearch = null },
+            )
         }
     }
 
@@ -162,7 +228,7 @@ fun SettingsScreen(
             onDismiss = { editingId = null },
             onSave = { name, area, buttonColor, textColor ->
                 if (existing == null) {
-                    onChange(
+                    setCategories(
                         categories + Category(
                             id = UUID.randomUUID().toString(),
                             name = name,
@@ -173,14 +239,7 @@ fun SettingsScreen(
                         )
                     )
                 } else {
-                    update(
-                        existing.copy(
-                            name = name,
-                            searchArea = area,
-                            buttonColor = buttonColor,
-                            textColor = textColor,
-                        )
-                    )
+                    update(existing.copy(name = name, searchArea = area, buttonColor = buttonColor, textColor = textColor))
                 }
                 editingId = null
             },
@@ -203,7 +262,7 @@ fun SettingsScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        onChange(categories.filter { it.id != id })
+                        setCategories(categories.filter { it.id != id })
                         deletingId = null
                     }) { Text("Delete") }
                 },
@@ -218,27 +277,156 @@ fun SettingsScreen(
 private const val NEW = "new"
 
 @Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun PickingSettings(data: AppData, placesConfigured: Boolean, onChange: (AppData) -> Unit) {
+    var minutesText by rememberSaveable { mutableStateOf(data.openWithinMinutes.toString()) }
+    Column(modifier = Modifier.padding(bottom = 12.dp)) {
+        SectionTitle("Picking")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Only pick places that are open")
+                Text(
+                    if (placesConfigured) "Uses opening hours from Google"
+                    else "Needs a Google Places API key in the app build",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = placesConfigured && data.onlyPickOpen,
+                enabled = placesConfigured,
+                onCheckedChange = { onChange(data.copy(onlyPickOpen = it)) },
+            )
+        }
+        if (placesConfigured && data.onlyPickOpen) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = minutesText,
+                onValueChange = { text ->
+                    val digits = text.filter(Char::isDigit).take(4)
+                    minutesText = digits
+                    digits.toIntOrNull()?.takeIf { it <= 24 * 60 }?.let { onChange(data.copy(openWithinMinutes = it)) }
+                },
+                label = { Text("Or opening within (minutes)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackupSettings(
+    backupName: String?,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onStopBackup: () -> Unit,
+) {
+    Column(modifier = Modifier.padding(bottom = 12.dp)) {
+        SectionTitle("Backup file")
+        Text(
+            if (backupName != null) {
+                "Every change is also saved to $backupName. After reinstalling the app, " +
+                    "tap Restore and pick that file."
+            } else {
+                "Android deletes an app's data when it's uninstalled. Save a backup file " +
+                    "(for example in Documents or Google Drive) to keep your categories and " +
+                    "restaurants through a reinstall. Updates never remove your data."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = onCreateBackup) {
+                Text(if (backupName == null) "Save to a file" else "Change file")
+            }
+            OutlinedButton(onClick = onRestoreBackup) { Text("Restore") }
+        }
+        if (backupName != null) {
+            TextButton(onClick = onStopBackup, modifier = Modifier.padding(start = 12.dp)) {
+                Text("Stop saving to the file")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestaurantRow(
+    restaurant: Restaurant,
+    canConfirm: Boolean,
+    onConfirm: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = 24.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(restaurant.name)
+            if (restaurant.address != null) {
+                Text(
+                    restaurant.address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (canConfirm && restaurant.placeId == null) {
+            IconButton(onClick = onConfirm) {
+                Icon(Icons.Filled.Place, contentDescription = "Confirm address of ${restaurant.name}")
+            }
+        }
+        IconButton(onClick = onRemove) {
+            Icon(Icons.Filled.Delete, contentDescription = "Remove ${restaurant.name}")
+        }
+    }
+}
+
+@Composable
 private fun CategoryHeader(
     category: Category,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMove: (Int) -> Unit,
     onToggleHidden: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onAdd: (String) -> Boolean,
 ) {
-    val context = LocalContext.current
     var newName by rememberSaveable(category.id) { mutableStateOf("") }
     val submit: () -> Unit = {
-        if (onAdd(newName)) {
-            newName = ""
-        } else if (newName.isNotBlank()) {
-            Toast.makeText(context, "${newName.trim()} is already on the list", Toast.LENGTH_SHORT).show()
-        }
+        if (newName.isNotBlank() && onAdd(newName)) newName = ""
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 8.dp, top = 16.dp),
+            .padding(start = 24.dp, end = 4.dp, top = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -256,6 +444,12 @@ private fun CategoryHeader(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move ${category.name} up")
+        }
+        IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move ${category.name} down")
         }
         IconButton(onClick = onEdit) {
             Icon(Icons.Filled.Edit, contentDescription = "Edit ${category.name}")
@@ -296,6 +490,87 @@ private fun CategoryHeader(
             Icon(Icons.Filled.Add, contentDescription = "Add to ${category.name}")
         }
     }
+}
+
+/**
+ * Searches Google for [name] in [area] and lists the matches with their addresses,
+ * so the person can tap the right one.
+ */
+@Composable
+private fun AddressPickerDialog(
+    places: PlacesClient,
+    name: String,
+    area: String,
+    confirming: Boolean,
+    onPick: (Restaurant) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var results by remember { mutableStateOf<List<PlaceDetails>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(name, area) {
+        try {
+            results = places.search(searchQuery(name, area), max = 10).filter { it.placeId != null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (confirming) "Which $name?" else "Add $name") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                val found = results
+                when {
+                    failed -> Text("Couldn't search Google. Check your connection.")
+                    found == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Searching${if (area.isNotBlank()) " near $area" else ""}…")
+                    }
+                    found.isEmpty() -> Text("Google didn't find any matches${if (area.isNotBlank()) " near $area" else ""}.")
+                    else -> {
+                        Text(
+                            "Tap the right one:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        found.forEach { place ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onPick(Restaurant(place.name.ifBlank { name }, place.address, place.placeId))
+                                    }
+                                    .padding(vertical = 10.dp),
+                            ) {
+                                Text(place.name.ifBlank { name }, style = MaterialTheme.typography.bodyLarge)
+                                place.address?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!confirming) {
+                TextButton(onClick = { onPick(Restaurant(name)) }) { Text("Add without address") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 /** Adds a category ([existing] null) or edits its name, search area and button colors. */

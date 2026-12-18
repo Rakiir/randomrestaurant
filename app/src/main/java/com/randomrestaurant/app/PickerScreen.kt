@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,8 +53,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** What we know about the picked restaurant's hours. */
 sealed interface HoursState {
@@ -66,20 +68,30 @@ sealed interface HoursState {
 
 @Composable
 fun PickerScreen(
-    categories: List<Category>,
+    data: AppData,
     places: PlacesClient,
     onOpenSettings: () -> Unit,
 ) {
-    var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val categories = data.categories
+    val filterOpen = places.isConfigured && data.onlyPickOpen
+    val scope = rememberCoroutineScope()
+
     var pickedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Shown instead of a pick, e.g. when nothing is open, or under it as a warning.
+    var notice by rememberSaveable { mutableStateOf<String?>(null) }
+    var checkingCategoryId by remember { mutableStateOf<String?>(null) }
     // Remembers the last pick per category so the same place never comes up twice in a row.
     val lastPicks = remember { mutableStateMapOf<String, Int>() }
-    // Google lookups already done this session, so re-picking a place doesn't fetch again.
     val lookups = remember { mutableStateMapOf<String, HoursState>() }
 
     val location = categories.firstOrNull { it.id == pickedCategoryId }
-    val restaurant = pickedName?.takeIf { location != null }
-    val lookupKey = if (restaurant != null && location != null) "$restaurant|${location.searchArea}" else null
+    val restaurant = location?.restaurants?.firstOrNull { it.name == pickedName && it.placeId == pickedPlaceId }
+        ?: pickedName?.takeIf { location != null }?.let { Restaurant(it, placeId = pickedPlaceId) }
+    val lookupKey = if (restaurant != null && location != null) {
+        restaurant.placeId ?: searchQuery(restaurant.name, location.searchArea)
+    } else null
 
     LaunchedEffect(lookupKey) {
         if (restaurant == null || location == null || lookupKey == null) return@LaunchedEffect
@@ -100,7 +112,53 @@ fun PickerScreen(
         }
     }
     val hours = lookupKey?.let { lookups[it] }
-    val address = (hours as? HoursState.Loaded)?.details?.address
+    val address = (hours as? HoursState.Loaded)?.details?.address ?: restaurant?.address
+
+    fun select(category: Category, index: Int) {
+        val r = category.restaurants[index]
+        lastPicks[category.id] = index
+        pickedCategoryId = category.id
+        pickedName = r.name
+        pickedPlaceId = r.placeId
+    }
+
+    fun pick(category: Category) {
+        val list = category.restaurants
+        notice = null
+        if (!filterOpen) {
+            select(category, pickIndex(list.size, lastPicks[category.id]))
+            return
+        }
+        scope.launch {
+            checkingCategoryId = category.id
+            try {
+                // Try restaurants in random order until one is open (or opens soon).
+                // Places Google has no hours for count as open, since we can't tell.
+                val chosen = pickOrder(list.size, lastPicks[category.id]).firstOrNull { i ->
+                    val details = places.lookUp(list[i], category.searchArea)
+                    val periods = details?.periods
+                    periods == null ||
+                        isOpenWithin(periods, nowMinuteOfWeek(details.utcOffsetMinutes), data.openWithinMinutes)
+                }
+                if (chosen != null) {
+                    select(category, chosen)
+                } else {
+                    pickedCategoryId = null
+                    pickedName = null
+                    pickedPlaceId = null
+                    notice = "Nothing in ${category.name} is open now or opening in the next " +
+                        "${data.openWithinMinutes} minutes."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                select(category, pickIndex(list.size, lastPicks[category.id]))
+                notice = "Couldn't check opening hours, so this place might be closed."
+            } finally {
+                checkingCategoryId = null
+            }
+        }
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -139,13 +197,19 @@ fun PickerScreen(
                         .padding(vertical = 32.dp, horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val title = when {
+                        checkingCategoryId != null -> "Checking who's open…"
+                        restaurant != null -> restaurant.name
+                        notice != null -> "Nothing open"
+                        else -> "Random Restaurants"
+                    }
                     AnimatedContent(
-                        targetState = restaurant,
+                        targetState = title,
                         transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith fadeOut() },
                         label = "result",
-                    ) { name ->
+                    ) { text ->
                         Text(
-                            text = name ?: "Random Restaurants",
+                            text = text,
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
@@ -154,7 +218,8 @@ fun PickerScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = when {
-                            location == null -> "Can't decide? Pick a category below."
+                            checkingCategoryId != null -> "Looking up opening hours on Google"
+                            location == null -> notice ?: "Can't decide? Pick a category below."
                             address != null -> address
                             else -> "in ${location.name}"
                         },
@@ -162,10 +227,14 @@ fun PickerScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                    if (checkingCategoryId != null) {
+                        Spacer(Modifier.height(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
 
-                    AnimatedVisibility(visible = restaurant != null && location != null) {
+                    AnimatedVisibility(visible = checkingCategoryId == null && restaurant != null && location != null) {
                         if (restaurant != null && location != null) {
-                            PickedDetails(restaurant, location, hours)
+                            PickedDetails(restaurant, location, hours, notice, data.openWithinMinutes)
                         }
                     }
                 }
@@ -183,13 +252,8 @@ fun PickerScreen(
             visible.forEachIndexed { i, category ->
                 val list = category.restaurants
                 Button(
-                    onClick = {
-                        val index = pickIndex(list.size, lastPicks[category.id])
-                        lastPicks[category.id] = index
-                        pickedName = list[index]
-                        pickedCategoryId = category.id
-                    },
-                    enabled = list.isNotEmpty(),
+                    onClick = { pick(category) },
+                    enabled = list.isNotEmpty() && checkingCategoryId == null,
                     colors = categoryButtonColors(category),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -208,6 +272,10 @@ fun PickerScreen(
                     )
                 }
             }
+            if (filterOpen && visible.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Note("Only picking places open now or within ${data.openWithinMinutes} minutes")
+            }
         }
     }
 }
@@ -223,22 +291,39 @@ fun categoryButtonColors(category: Category): ButtonColors {
 }
 
 @Composable
-private fun PickedDetails(restaurant: String, location: Category, hours: HoursState?) {
+private fun PickedDetails(
+    restaurant: Restaurant,
+    location: Category,
+    hours: HoursState?,
+    notice: String?,
+    openWithinMinutes: Int,
+) {
     val context = LocalContext.current
-    val placeId = (hours as? HoursState.Loaded)?.details?.placeId
+    val details = (hours as? HoursState.Loaded)?.details
+    val placeId = restaurant.placeId ?: details?.placeId
+    val where = restaurant.address ?: location.searchArea
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (notice != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FilledTonalButton(onClick = {
-                openUrl(context, directionsUrl(restaurant, location.searchArea, placeId))
+                openUrl(context, directionsUrl(restaurant.name, where, placeId))
             }) {
                 Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Directions")
             }
             FilledTonalButton(onClick = {
-                openUrl(context, menuUrl(restaurant, location.searchArea))
+                openUrl(context, menuUrl(restaurant.name, location.searchArea))
             }) {
                 Icon(
                     painterResource(R.drawable.ic_restaurant),
@@ -262,6 +347,18 @@ private fun PickedDetails(restaurant: String, location: Category, hours: HoursSt
             HoursState.NotFound -> Note("Google didn't find this restaurant.")
             HoursState.Failed -> Note("Couldn't load hours. Check your connection.")
             is HoursState.Loaded -> {
+                val periods = hours.details.periods
+                if (periods != null) {
+                    val now = nowMinuteOfWeek(hours.details.utcOffsetMinutes)
+                    val (label, color) = when {
+                        isOpenWithin(periods, now, 0) -> "Open now" to MaterialTheme.colorScheme.primary
+                        isOpenWithin(periods, now, openWithinMinutes) ->
+                            "Opens within $openWithinMinutes minutes" to MaterialTheme.colorScheme.tertiary
+                        else -> "Closed now" to MaterialTheme.colorScheme.error
+                    }
+                    Text(label, color = color, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                }
                 val days = hours.details.weeklyHours
                 if (days.isEmpty()) {
                     Note("Google doesn't list hours for this restaurant.")
@@ -283,7 +380,7 @@ private fun PickedDetails(restaurant: String, location: Category, hours: HoursSt
 }
 
 @Composable
-private fun Note(text: String) {
+fun Note(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,

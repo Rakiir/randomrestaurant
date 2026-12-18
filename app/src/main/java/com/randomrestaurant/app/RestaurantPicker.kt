@@ -14,3 +14,13 @@ fun pickIndex(size: Int, lastIndex: Int?, random: Random = Random.Default): Int 
     val pick = random.nextInt(size - 1)
     return if (pick >= lastIndex) pick + 1 else pick
 }
+
+/**
+ * Every index of a list of [size] items in random order, with [lastIndex] moved to the end:
+ * the order to try restaurants in when only open ones count. The last pick comes up
+ * again only if nothing else is open.
+ */
+fun pickOrder(size: Int, lastIndex: Int?, random: Random = Random.Default): List<Int> {
+    val order = (0 until size).shuffled(random)
+    return if (lastIndex != null && lastIndex in 0 until size) order - lastIndex + lastIndex else order
+}
