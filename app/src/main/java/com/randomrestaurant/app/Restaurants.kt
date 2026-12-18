@@ -22,7 +22,7 @@ val locations = listOf(
     Location(
         name = "UD",
         icon = R.drawable.ic_restaurant,
-        searchArea = "University of Dayton, Dayton, OH",
+        searchArea = "Columbus, OH",
         restaurants = listOf(
             "Chipotle",
             "Butter Cafe",
