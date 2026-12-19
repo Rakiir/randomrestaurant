@@ -3,7 +3,6 @@ package com.randomrestaurant.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import org.json.JSONArray
 import java.io.File
 
 /**
@@ -21,8 +20,7 @@ class AppStore(private val context: Context) {
 
     /** True when there's no saved data yet, so the app can offer to restore a backup file. */
     val isFreshInstall: Boolean
-        get() = !file.exists() && !prefs.contains(OLD_CATEGORIES_KEY) &&
-            defaultCategories.none { prefs.contains("list:${it.name}") }
+        get() = !file.exists() && !prefs.contains(OLD_CATEGORIES_KEY)
 
     var backupUri: Uri?
         get() = prefs.getString(BACKUP_URI_KEY, null)?.let(Uri::parse)
@@ -88,19 +86,12 @@ class AppStore(private val context: Context) {
         )
     }.isSuccess
 
-    /** Earlier versions kept categories, or only restaurant lists, in shared preferences. */
+    /** The previous version kept its categories in shared preferences. */
     private fun loadFromOlderVersion(): AppData {
         prefs.getString(OLD_CATEGORIES_KEY, null)?.let { saved ->
             runCatching { decodeAppData(saved) }.onSuccess { return it }
         }
-        return AppData(
-            categories = defaultCategories.map { category ->
-                val oldList = prefs.getString("list:${category.name}", null)
-                    ?.let { runCatching { JSONArray(it) }.getOrNull() }
-                    ?.let { array -> List(array.length()) { Restaurant(array.getString(it)) } }
-                if (oldList != null) category.copy(restaurants = oldList) else category
-            }
-        )
+        return defaultAppData
     }
 
     private companion object {

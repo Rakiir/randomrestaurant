@@ -68,7 +68,10 @@ import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 /** A restaurant being added (index null) or confirmed (index of the entry to replace). */
-private data class AddressSearch(val categoryId: String, val name: String, val index: Int?)
+private data class AddressSearch(val categoryId: String, val name: String, val cuisine: String?, val index: Int?)
+
+/** The restaurant at [index] in a category, being edited. */
+private data class RestaurantEdit(val categoryId: String, val index: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +91,7 @@ fun SettingsScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var addressSearch by remember { mutableStateOf<AddressSearch?>(null) }
+    var restaurantEdit by remember { mutableStateOf<RestaurantEdit?>(null) }
 
     fun setCategories(updated: List<Category>) = onChange(data.copy(categories = updated))
     fun update(category: Category) = setCategories(categories.map { if (it.id == category.id) category else it })
@@ -131,6 +135,10 @@ fun SettingsScreen(
                 PickingSettings(data, places.isConfigured, onChange)
                 HorizontalDivider()
             }
+            item(key = "lucky") {
+                LuckySettings(data, onChange)
+                HorizontalDivider()
+            }
             item(key = "backup") {
                 BackupSettings(backupName, onCreateBackup, onRestoreBackup, onStopBackup)
                 HorizontalDivider()
@@ -154,12 +162,13 @@ fun SettingsScreen(
                         onToggleHidden = { update(category.copy(hidden = !category.hidden)) },
                         onEdit = { editingId = category.id },
                         onDelete = { deletingId = category.id },
-                        onAdd = { name ->
+                        onAdd = { name, cuisine ->
+                            val typedCuisine = cuisine.trim().takeIf { it.isNotEmpty() }
                             if (places.isConfigured) {
-                                addressSearch = AddressSearch(category.id, name.trim(), index = null)
+                                addressSearch = AddressSearch(category.id, name.trim(), typedCuisine, index = null)
                                 true
                             } else {
-                                add(category, Restaurant(name))
+                                add(category, Restaurant(name, cuisine = typedCuisine))
                             }
                         },
                     )
@@ -168,7 +177,8 @@ fun SettingsScreen(
                     RestaurantRow(
                         restaurant = restaurant,
                         canConfirm = places.isConfigured,
-                        onConfirm = { addressSearch = AddressSearch(category.id, restaurant.name, index = i) },
+                        onConfirm = { addressSearch = AddressSearch(category.id, restaurant.name, restaurant.cuisine, index = i) },
+                        onEdit = { restaurantEdit = RestaurantEdit(category.id, i) },
                         onRemove = {
                             update(category.copy(restaurants = category.restaurants.filterIndexed { j, _ -> j != i }))
                         },
@@ -201,7 +211,9 @@ fun SettingsScreen(
                 name = search.name,
                 area = category.searchArea,
                 confirming = search.index != null,
-                onPick = { picked ->
+                onPick = { found ->
+                    // Keep a cuisine the person typed or already set; otherwise use Google's.
+                    val picked = found.copy(cuisine = search.cuisine ?: found.cuisine)
                     val index = search.index
                     if (index == null) {
                         add(category, picked)
@@ -216,6 +228,35 @@ fun SettingsScreen(
                     addressSearch = null
                 },
                 onDismiss = { addressSearch = null },
+            )
+        }
+    }
+
+    restaurantEdit?.let { edit ->
+        val category = categories.firstOrNull { it.id == edit.categoryId }
+        val restaurant = category?.restaurants?.getOrNull(edit.index)
+        if (category == null || restaurant == null) {
+            restaurantEdit = null
+        } else {
+            RestaurantDialog(
+                restaurant = restaurant,
+                cuisineSuggestions = cuisineGroups(categories.map { it.copy(hidden = false) }).map { it.name },
+                onDismiss = { restaurantEdit = null },
+                onSave = { updated ->
+                    val others = category.restaurants.filterIndexed { j, _ -> j != edit.index }
+                    if (addRestaurant(others, updated) == null) {
+                        toast(context, "${updated.name.trim()} is already on the list")
+                    } else {
+                        update(
+                            category.copy(
+                                restaurants = category.restaurants.mapIndexed { j, r ->
+                                    if (j == edit.index) updated.copy(name = updated.name.trim()) else r
+                                }
+                            )
+                        )
+                        restaurantEdit = null
+                    }
+                },
             )
         }
     }
@@ -377,17 +418,25 @@ private fun RestaurantRow(
     restaurant: Restaurant,
     canConfirm: Boolean,
     onConfirm: () -> Unit,
+    onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .clickable(onClick = onEdit)
             .padding(start = 24.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(restaurant.name)
+            Text(
+                restaurant.cuisine?.takeIf { it.isNotBlank() } ?: "No cuisine · tap to set",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (restaurant.cuisine.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.primary,
+            )
             if (restaurant.address != null) {
                 Text(
                     restaurant.address,
@@ -416,11 +465,15 @@ private fun CategoryHeader(
     onToggleHidden: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onAdd: (String) -> Boolean,
+    onAdd: (name: String, cuisine: String) -> Boolean,
 ) {
     var newName by rememberSaveable(category.id) { mutableStateOf("") }
+    var newCuisine by rememberSaveable(category.id) { mutableStateOf("") }
     val submit: () -> Unit = {
-        if (newName.isNotBlank() && onAdd(newName)) newName = ""
+        if (newName.isNotBlank() && onAdd(newName, newCuisine)) {
+            newName = ""
+            newCuisine = ""
+        }
     }
 
     Row(
@@ -474,18 +527,32 @@ private fun CategoryHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(
-            value = newName,
-            onValueChange = { newName = it },
-            label = { Text("Add a restaurant") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = { Text("Add a restaurant") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = newCuisine,
+                onValueChange = { newCuisine = it },
+                label = { Text("Cuisine (optional)") },
+                placeholder = { Text("e.g. Mexican") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         IconButton(onClick = { submit() }, enabled = newName.isNotBlank()) {
             Icon(Icons.Filled.Add, contentDescription = "Add to ${category.name}")
         }
@@ -543,12 +610,20 @@ private fun AddressPickerDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        onPick(Restaurant(place.name.ifBlank { name }, place.address, place.placeId))
+                                        onPick(
+                                            Restaurant(
+                                                name = place.name.ifBlank { name },
+                                                address = place.address,
+                                                placeId = place.placeId,
+                                                cuisine = cuisineFromGoogleType(place.primaryType),
+                                            )
+                                        )
                                     }
                                     .padding(vertical = 10.dp),
                             ) {
                                 Text(place.name.ifBlank { name }, style = MaterialTheme.typography.bodyLarge)
-                                place.address?.let {
+                                listOfNotNull(cuisineFromGoogleType(place.primaryType), place.address)
+                                    .joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                                     Text(
                                         it,
                                         style = MaterialTheme.typography.bodySmall,
@@ -566,6 +641,101 @@ private fun AddressPickerDialog(
             if (!confirming) {
                 TextButton(onClick = { onPick(Restaurant(name)) }) { Text("Add without address") }
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+/** Colors for the "I'm Feeling Lucky" button. Its name can't be changed. */
+@Composable
+private fun LuckySettings(data: AppData, onChange: (AppData) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(modifier = Modifier.padding(bottom = 12.dp)) {
+        SectionTitle("I'm Feeling Lucky button")
+        Button(
+            onClick = { expanded = !expanded },
+            colors = buttonColors(data.luckyButtonColor, data.luckyTextColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+        ) { Text("I'm Feeling Lucky") }
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 12.dp)) {
+            Text(if (expanded) "Done changing colors" else "Change colors")
+        }
+        if (expanded) {
+            Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+                ColorPicker("Button color", data.luckyButtonColor) { onChange(data.copy(luckyButtonColor = it)) }
+                Spacer(Modifier.height(12.dp))
+                ColorPicker("Text color", data.luckyTextColor) { onChange(data.copy(luckyTextColor = it)) }
+            }
+        }
+    }
+}
+
+/** Renames a restaurant or sets its cuisine. */
+@Composable
+private fun RestaurantDialog(
+    restaurant: Restaurant,
+    cuisineSuggestions: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (Restaurant) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(restaurant.name) }
+    var cuisine by rememberSaveable { mutableStateOf(restaurant.cuisine.orEmpty()) }
+    val suggestions = cuisineSuggestions.filter {
+        !it.equals(cuisine.trim(), ignoreCase = true) &&
+            (cuisine.isBlank() || it.contains(cuisine.trim(), ignoreCase = true))
+    }.take(8)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit restaurant") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = cuisine,
+                    onValueChange = { cuisine = it },
+                    label = { Text("Cuisine") },
+                    placeholder = { Text("e.g. Mexican") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                )
+                if (suggestions.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Cuisines you've used:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    suggestions.forEach { suggestion ->
+                        TextButton(onClick = { cuisine = suggestion }) { Text(suggestion) }
+                    }
+                }
+                restaurant.address?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(restaurant.copy(name = name, cuisine = cuisine.trim().takeIf { it.isNotEmpty() })) },
+                enabled = name.isNotBlank(),
+            ) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -651,7 +821,7 @@ private fun ColorPicker(label: String, selected: Int?, onSelect: (Int?) -> Unit)
             Text(if (selected == null) "Default" else "Use default")
         }
     }
-    colorChoices.chunked(7).forEach { row ->
+    colorChoices.chunked(6).forEach { row ->
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(vertical = 3.dp),

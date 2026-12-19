@@ -19,6 +19,8 @@ data class PlaceDetails(
     /** Null when Google has no hours for the place. */
     val periods: List<OpenPeriod>?,
     val utcOffsetMinutes: Int?,
+    /** Google's kind of place, e.g. "Mexican Restaurant". */
+    val primaryType: String? = null,
 )
 
 /**
@@ -78,7 +80,7 @@ class PlacesClient(private val apiKey: String) {
         }
 
     private companion object {
-        const val FIELDS = "id,displayName,formattedAddress,utcOffsetMinutes," +
+        const val FIELDS = "id,displayName,formattedAddress,utcOffsetMinutes,primaryTypeDisplayName," +
             "regularOpeningHours.weekdayDescriptions,regularOpeningHours.periods"
     }
 }
@@ -104,6 +106,7 @@ fun parsePlace(place: JSONObject): PlaceDetails {
         weeklyHours = if (days == null) emptyList() else List(days.length()) { days.getString(it) },
         periods = hours?.optJSONArray("periods")?.let(::parsePeriods),
         utcOffsetMinutes = if (place.has("utcOffsetMinutes")) place.getInt("utcOffsetMinutes") else null,
+        primaryType = place.optJSONObject("primaryTypeDisplayName")?.optString("text")?.takeIf { it.isNotEmpty() },
     )
 }
 

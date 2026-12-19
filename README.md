@@ -1,7 +1,9 @@
 # randomrestaurant
 An Android app to solve the "I don't know, where do you want to eat" issue my girlfriend and I have.
 
-Pick a category (like a part of town) and the app suggests a random restaurant there. It never suggests the same place twice in a row. For the picked restaurant you get:
+The app starts empty: open settings (bottom right) to add your categories and restaurants.
+
+The main screen has two tabs. **Location** has a button for each category (like a part of town). **Cuisine** has a button for each cuisine among your visible restaurants, gathered from all categories. Both tabs have an **I'm Feeling Lucky** button that picks from every category that isn't hidden. Tap a button and the app suggests a random restaurant there. It never suggests the same place twice in a row. For the picked restaurant you get:
 
 + **Directions**, which opens Google Maps with directions to it.
 + **Menu**, which opens a Google search for its menu.
@@ -12,10 +14,10 @@ With a Places API key, the app only picks restaurants that are open now or open 
 Tap the settings button in the bottom right to:
 
 + Add new categories, and rename or delete them. Each category has an area (like "Columbus, OH") that's added to Google searches so the nearby restaurant is found.
-+ Pick the color of each category's button and its text (tap the pencil next to the category).
++ Pick the color of each category's button and its text (tap the pencil next to the category), and of the I'm Feeling Lucky button.
 + Hide a category so its button doesn't show on the main screen, without losing its restaurants.
 + Reorder the category buttons with the up and down arrows.
-+ Add or remove restaurants in each category. With a Places API key, adding a restaurant shows Google's matches near the category's area with their addresses, so you can tap the right one (for example, which McDonald's). The pin next to an older restaurant confirms its address the same way.
++ Add or remove restaurants in each category, each with an optional cuisine. Tap a restaurant to rename it or change its cuisine. With a Places API key, adding a restaurant shows Google's matches near the category's area with their addresses, so you can tap the right one (for example, which McDonald's). Its cuisine is filled in from Google if you didn't type one. The pin next to an older restaurant confirms its address the same way.
 
 ### Keeping your data
 Your changes are saved on the phone, and app updates never remove them. Android deletes an app's data when it's uninstalled, so to keep everything through a reinstall, go to **Settings > Backup file > Save to a file** and pick a spot like Documents or Google Drive. Every change is then also written to that file. After reinstalling, the app offers to restore from it (or use **Restore** in settings). If your phone's Google backup is on, Android may also restore the data on its own.
@@ -42,6 +44,3 @@ Open the project in Android Studio and press Run, or from the command line:
 ```
 
 The APK is written to _app/build/outputs/apk/debug/app-debug.apk_.
-
-## Change the starting categories
-Edit `defaultCategories` in _app/src/main/java/com/randomrestaurant/app/Categories.kt_. These are what the app starts with on a fresh install; after that, changes are made in the app's settings.

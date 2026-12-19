@@ -11,13 +11,15 @@ class ModelTest {
         categories = listOf(
             Category(
                 "a", "Downtown", "Columbus, OH",
-                listOf(Restaurant("Lily's Bistro"), Restaurant("McDonald's", "1 High St, Columbus, OH", "ChIJabc")),
+                listOf(Restaurant("Lily's Bistro", cuisine = "Bistro"), Restaurant("McDonald's", "1 High St, Columbus, OH", "ChIJabc", "Fast Food")),
             ),
             Category("b", "Short North", "", emptyList(), hidden = true),
             Category("c", "Dublin", "Dublin, OH", listOf(Restaurant("Tucci's")), buttonColor = 0xFFD32F2F.toInt(), textColor = -1),
         ),
         onlyPickOpen = false,
         openWithinMinutes = 45,
+        luckyButtonColor = 0xFF4CAF50.toInt(),
+        luckyTextColor = 0xFF000000.toInt(),
     )
 
     @Test
@@ -70,5 +72,21 @@ class ModelTest {
         assertEquals(listOf("a", "c", "b"), listOf("a", "b", "c").move(1, 1))
         assertEquals(listOf("a", "b", "c"), listOf("a", "b", "c").move(0, -1))
         assertEquals(listOf("a", "b", "c"), listOf("a", "b", "c").move(2, 1))
+    }
+
+    @Test
+    fun googleTypeBecomesCuisine() {
+        assertEquals("Mexican", cuisineFromGoogleType("Mexican Restaurant"))
+        assertEquals("Pizza", cuisineFromGoogleType("Pizza restaurant"))
+        assertEquals("Cafe", cuisineFromGoogleType("Cafe"))
+        assertNull(cuisineFromGoogleType("Restaurant"))
+        assertNull(cuisineFromGoogleType(null))
+    }
+
+    @Test
+    fun thereAreAtLeastThreeShadesOfEachColorFamily() {
+        // 10 families x 3 shades, plus neutrals.
+        assertTrue(colorChoices.size >= 30)
+        assertEquals(colorChoices.size, colorChoices.toSet().size)
     }
 }

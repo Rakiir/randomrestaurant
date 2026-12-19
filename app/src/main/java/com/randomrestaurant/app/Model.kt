@@ -12,6 +12,8 @@ data class Restaurant(
     val name: String,
     val address: String? = null,
     val placeId: String? = null,
+    /** e.g. "Mexican". Restaurants with a cuisine get grouped on the Cuisine tab. */
+    val cuisine: String? = null,
 )
 
 /**
@@ -37,42 +39,42 @@ data class AppData(
     /** With a Places API key, only pick restaurants open now or opening within [openWithinMinutes]. */
     val onlyPickOpen: Boolean = true,
     val openWithinMinutes: Int = 30,
+    /** Colors for the "I'm Feeling Lucky" button, as ARGB; null uses the app's theme. */
+    val luckyButtonColor: Int? = null,
+    val luckyTextColor: Int? = null,
 )
 
-private fun restaurants(vararg names: String) = names.map { Restaurant(it) }
+/** A fresh install starts empty; people add their own categories in settings. */
+val defaultAppData = AppData(categories = emptyList())
 
-/** What the app starts with on a fresh install. */
-val defaultCategories = listOf(
-    Category(
-        id = "ud",
-        name = "UD",
-        searchArea = "Columbus, OH",
-        restaurants = restaurants(
-            "Chipotle", "Butter Cafe", "Ginger & Spice", "Fusian", "Milanos",
-            "Buffalo Wild Wings", "Lily's Bistro", "Thai 9", "Trolley Stop", "Panera Bread",
-            "Bibibop", "R Taco", "Potbelly Sandwiches", "Arby's",
-        ),
-    ),
-    Category(
-        id = "beavercreek",
-        name = "Beavercreek",
-        searchArea = "Beavercreek, OH",
-        restaurants = restaurants(
-            "Chili's", "BD Mongolian", "Longhorn", "Milanos", "Olive Garden",
-            "Noodles & Co", "Red Robin", "China Wok", "Frisch's Big Boy", "What the Pho",
-            "Bar Louie", "The Pub", "Applebee's", "Sky Asian", "Wandering Griffin",
-        ),
-    ),
-)
-
-val defaultAppData = AppData(categories = defaultCategories)
-
-/** Colors offered for buttons and their text, as ARGB. */
+/**
+ * Colors offered for buttons and their text, as ARGB: a light, medium and dark shade
+ * of red, orange, yellow, lime, green, blue, cyan, aqua, purple and pink, then neutrals.
+ */
 val colorChoices: List<Int> = listOf(
-    0xFF1976D2, 0xFF303F9F, 0xFF7B1FA2, 0xFFC2185B, 0xFFD32F2F, 0xFFF57C00, 0xFFFFA000,
-    0xFFAFB42B, 0xFF388E3C, 0xFF00796B, 0xFF0097A7, 0xFF5D4037, 0xFF616161, 0xFF000000,
-    0xFFFFFFFF, 0xFFFFF9C4, 0xFFFFCDD2, 0xFFC8E6C9, 0xFFBBDEFB, 0xFFE1BEE7, 0xFFFFE0B2,
+    0xFFEF9A9A, 0xFFF44336, 0xFFB71C1C, // red
+    0xFFFFCC80, 0xFFFF9800, 0xFFE65100, // orange
+    0xFFFFF59D, 0xFFFFEB3B, 0xFFF9A825, // yellow
+    0xFFE6EE9C, 0xFFCDDC39, 0xFF827717, // lime
+    0xFFA5D6A7, 0xFF4CAF50, 0xFF1B5E20, // green
+    0xFF90CAF9, 0xFF1976D2, 0xFF0D47A1, // blue
+    0xFF80DEEA, 0xFF00BCD4, 0xFF006064, // cyan
+    0xFFA7FFEB, 0xFF1DE9B6, 0xFF00897B, // aqua
+    0xFFCE93D8, 0xFF9C27B0, 0xFF4A148C, // purple
+    0xFFF8BBD0, 0xFFE91E63, 0xFF880E4F, // pink
+    0xFFFFFFFF, 0xFFBDBDBD, 0xFF616161, 0xFF000000, 0xFF795548, // white, greys, black, brown
 ).map { it.toInt() }
+
+/** Cuisine names as people typed them, grouped ignoring case and spacing. */
+fun cuisineKey(cuisine: String): String = cuisine.trim().lowercase()
+
+/** Turns Google's place type, e.g. "Mexican Restaurant", into a cuisine, e.g. "Mexican". */
+fun cuisineFromGoogleType(type: String?): String? {
+    val cleaned = type?.trim()
+        ?.removeSuffix(" Restaurant")?.removeSuffix(" restaurant")
+        ?.trim()
+    return cleaned?.takeIf { it.isNotEmpty() && !it.equals("Restaurant", ignoreCase = true) }
+}
 
 /** Buttons alternate between two icons, in the order the categories are listed. */
 @DrawableRes
@@ -117,6 +119,10 @@ fun encodeAppData(data: AppData): String = JSONObject()
     .put("version", FORMAT_VERSION)
     .put("onlyPickOpen", data.onlyPickOpen)
     .put("openWithinMinutes", data.openWithinMinutes)
+    .apply {
+        data.luckyButtonColor?.let { put("luckyButtonColor", it) }
+        data.luckyTextColor?.let { put("luckyTextColor", it) }
+    }
     .put("categories", encodeCategories(data.categories))
     .toString(2)
 
@@ -129,6 +135,8 @@ fun decodeAppData(json: String): AppData {
         categories = decodeCategories(o.getJSONArray("categories")),
         onlyPickOpen = o.optBoolean("onlyPickOpen", true),
         openWithinMinutes = o.optInt("openWithinMinutes", 30),
+        luckyButtonColor = if (o.has("luckyButtonColor")) o.getInt("luckyButtonColor") else null,
+        luckyTextColor = if (o.has("luckyTextColor")) o.getInt("luckyTextColor") else null,
     )
 }
 
@@ -141,6 +149,7 @@ fun encodeCategories(categories: List<Category>): JSONArray {
                 JSONObject().put("name", r.name).apply {
                     r.address?.let { put("address", it) }
                     r.placeId?.let { put("placeId", it) }
+                    r.cuisine?.let { put("cuisine", it) }
                 }
             )
         }
@@ -174,6 +183,7 @@ fun decodeCategories(array: JSONArray): List<Category> = List(array.length()) { 
                     name = item.getString("name"),
                     address = item.optString("address").takeIf { it.isNotEmpty() },
                     placeId = item.optString("placeId").takeIf { it.isNotEmpty() },
+                    cuisine = item.optString("cuisine").takeIf { it.isNotBlank() },
                 )
                 else -> Restaurant(item.toString())
             }
