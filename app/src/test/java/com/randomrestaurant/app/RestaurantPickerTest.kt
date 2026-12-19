@@ -33,8 +33,7 @@ class RestaurantPickerTest {
     }
 
     @Test
-    fun everyDefaultCategoryHasRestaurants() {
-        assertTrue(defaultCategories.isNotEmpty())
-        defaultCategories.forEach { assertTrue(it.name, it.restaurants.isNotEmpty()) }
+    fun freshInstallStartsEmpty() {
+        assertTrue(defaultAppData.categories.isEmpty())
     }
 }
