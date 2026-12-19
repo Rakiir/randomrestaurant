@@ -20,6 +20,7 @@ class ModelTest {
         openWithinMinutes = 45,
         luckyButtonColor = 0xFF4CAF50.toInt(),
         luckyTextColor = 0xFF000000.toInt(),
+        cuisineColors = mapOf("thai" to ButtonStyle(0xFFFF9800.toInt(), null), "mexican" to ButtonStyle(null, -1)),
     )
 
     @Test
@@ -88,5 +89,18 @@ class ModelTest {
         // 10 families x 3 shades, plus neutrals.
         assertTrue(colorChoices.size >= 30)
         assertEquals(colorChoices.size, colorChoices.toSet().size)
+    }
+
+    @Test
+    fun defaultButtonIsDeepPurpleWithWhiteText() {
+        assertEquals(0xFF4A148C.toInt(), DEFAULT_BUTTON_COLOR)
+        assertEquals(0xFFFFFFFF.toInt(), DEFAULT_TEXT_COLOR)
+    }
+
+    @Test
+    fun paletteHasRoyalPurpleAndLavenderButNotTheOldFirstColor() {
+        assertTrue(0xFF7851A9.toInt() in colorChoices)
+        assertTrue(0xFFB57EDC.toInt() in colorChoices)
+        assertFalse(0xFFEF9A9A.toInt() in colorChoices)
     }
 }

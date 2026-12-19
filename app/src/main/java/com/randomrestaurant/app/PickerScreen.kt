@@ -313,7 +313,8 @@ fun PickerScreen(
                         label = group.name,
                         icon = categoryIcon(i),
                         enabled = !checking,
-                        colors = ButtonDefaults.buttonColors(),
+                        colors = data.cuisineColors[cuisineKey(group.name)]
+                            .let { buttonColors(it?.buttonColor, it?.textColor) },
                         onClick = { pick("cuisine:${cuisineKey(group.name)}", group.name, group.entries) },
                     )
                 }
@@ -357,15 +358,13 @@ private fun PickButton(
     }
 }
 
-/** Button colors from ARGB values, falling back to the theme where one is null. */
+/** Button colors from ARGB values, falling back to deep purple with white text. */
 @Composable
-fun buttonColors(buttonColor: Int?, textColor: Int?): ButtonColors {
-    val defaults = ButtonDefaults.buttonColors()
-    return ButtonDefaults.buttonColors(
-        containerColor = buttonColor?.let { Color(it) } ?: defaults.containerColor,
-        contentColor = textColor?.let { Color(it) } ?: defaults.contentColor,
+fun buttonColors(buttonColor: Int?, textColor: Int?): ButtonColors =
+    ButtonDefaults.buttonColors(
+        containerColor = Color(buttonColor ?: DEFAULT_BUTTON_COLOR),
+        contentColor = Color(textColor ?: DEFAULT_TEXT_COLOR),
     )
-}
 
 /** The category's chosen button and text colors, or the theme's where none is set. */
 @Composable

@@ -42,17 +42,26 @@ data class AppData(
     /** Colors for the "I'm Feeling Lucky" button, as ARGB; null uses the app's theme. */
     val luckyButtonColor: Int? = null,
     val luckyTextColor: Int? = null,
+    /** Colors for Cuisine tab buttons, by [cuisineKey]. Cuisines not here use the defaults. */
+    val cuisineColors: Map<String, ButtonStyle> = emptyMap(),
 )
+
+/** A button's colors as ARGB; null uses the default. */
+data class ButtonStyle(val buttonColor: Int? = null, val textColor: Int? = null)
+
+/** Default button color, deep purple (ARGB -11922292), with white text. */
+const val DEFAULT_BUTTON_COLOR: Int = -11922292
+const val DEFAULT_TEXT_COLOR: Int = -1 // 0xFFFFFFFF
 
 /** A fresh install starts empty; people add their own categories in settings. */
 val defaultAppData = AppData(categories = emptyList())
 
 /**
- * Colors offered for buttons and their text, as ARGB: a light, medium and dark shade
- * of red, orange, yellow, lime, green, blue, cyan, aqua, purple and pink, then neutrals.
+ * Colors offered for buttons and their text, as ARGB: at least three shades each of
+ * red, orange, yellow, lime, green, blue, cyan, aqua, purple and pink, then neutrals.
  */
 val colorChoices: List<Int> = listOf(
-    0xFFEF9A9A, 0xFFF44336, 0xFFB71C1C, // red
+    0xFFFF1744, 0xFFF44336, 0xFFB71C1C, // red
     0xFFFFCC80, 0xFFFF9800, 0xFFE65100, // orange
     0xFFFFF59D, 0xFFFFEB3B, 0xFFF9A825, // yellow
     0xFFE6EE9C, 0xFFCDDC39, 0xFF827717, // lime
@@ -61,6 +70,7 @@ val colorChoices: List<Int> = listOf(
     0xFF80DEEA, 0xFF00BCD4, 0xFF006064, // cyan
     0xFFA7FFEB, 0xFF1DE9B6, 0xFF00897B, // aqua
     0xFFCE93D8, 0xFF9C27B0, 0xFF4A148C, // purple
+    0xFF7851A9, 0xFFB57EDC, // royal purple, lavender
     0xFFF8BBD0, 0xFFE91E63, 0xFF880E4F, // pink
     0xFFFFFFFF, 0xFFBDBDBD, 0xFF616161, 0xFF000000, 0xFF795548, // white, greys, black, brown
 ).map { it.toInt() }
@@ -122,6 +132,19 @@ fun encodeAppData(data: AppData): String = JSONObject()
     .apply {
         data.luckyButtonColor?.let { put("luckyButtonColor", it) }
         data.luckyTextColor?.let { put("luckyTextColor", it) }
+        if (data.cuisineColors.isNotEmpty()) {
+            val colors = JSONObject()
+            data.cuisineColors.forEach { (cuisine, style) ->
+                colors.put(
+                    cuisine,
+                    JSONObject().apply {
+                        style.buttonColor?.let { put("buttonColor", it) }
+                        style.textColor?.let { put("textColor", it) }
+                    },
+                )
+            }
+            put("cuisineColors", colors)
+        }
     }
     .put("categories", encodeCategories(data.categories))
     .toString(2)
@@ -137,6 +160,15 @@ fun decodeAppData(json: String): AppData {
         openWithinMinutes = o.optInt("openWithinMinutes", 30),
         luckyButtonColor = if (o.has("luckyButtonColor")) o.getInt("luckyButtonColor") else null,
         luckyTextColor = if (o.has("luckyTextColor")) o.getInt("luckyTextColor") else null,
+        cuisineColors = o.optJSONObject("cuisineColors")?.let { colors ->
+            colors.keys().asSequence().associateWith { key ->
+                val style = colors.getJSONObject(key)
+                ButtonStyle(
+                    buttonColor = if (style.has("buttonColor")) style.getInt("buttonColor") else null,
+                    textColor = if (style.has("textColor")) style.getInt("textColor") else null,
+                )
+            }
+        } ?: emptyMap(),
     )
 }
 

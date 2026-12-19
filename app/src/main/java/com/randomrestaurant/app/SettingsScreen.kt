@@ -92,6 +92,8 @@ fun SettingsScreen(
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var addressSearch by remember { mutableStateOf<AddressSearch?>(null) }
     var restaurantEdit by remember { mutableStateOf<RestaurantEdit?>(null) }
+    // Categories whose restaurants are showing; all start collapsed.
+    var expanded by remember { mutableStateOf(emptyList<String>()) }
 
     fun setCategories(updated: List<Category>) = onChange(data.copy(categories = updated))
     fun update(category: Category) = setCategories(categories.map { if (it.id == category.id) category else it })
@@ -139,6 +141,10 @@ fun SettingsScreen(
                 LuckySettings(data, onChange)
                 HorizontalDivider()
             }
+            item(key = "cuisines") {
+                CuisineColorsSection(data, onChange)
+                HorizontalDivider()
+            }
             item(key = "backup") {
                 BackupSettings(backupName, onCreateBackup, onRestoreBackup, onStopBackup)
                 HorizontalDivider()
@@ -156,6 +162,10 @@ fun SettingsScreen(
                 item(key = "header:${category.id}") {
                     CategoryHeader(
                         category = category,
+                        expanded = category.id in expanded,
+                        onToggleExpanded = {
+                            expanded = if (category.id in expanded) expanded - category.id else expanded + category.id
+                        },
                         canMoveUp = position > 0,
                         canMoveDown = position < categories.lastIndex,
                         onMove = { offset -> setCategories(categories.move(position, offset)) },
@@ -172,6 +182,10 @@ fun SettingsScreen(
                             }
                         },
                     )
+                }
+                if (category.id !in expanded) {
+                    item(key = "footer:${category.id}") { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
+                    return@forEachIndexed
                 }
                 itemsIndexed(category.restaurants, key = { i, _ -> "${category.id}:$i" }) { i, restaurant ->
                     RestaurantRow(
@@ -459,6 +473,8 @@ private fun RestaurantRow(
 @Composable
 private fun CategoryHeader(
     category: Category,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMove: (Int) -> Unit,
@@ -482,13 +498,26 @@ private fun CategoryHeader(
             .padding(start = 24.dp, end = 4.dp, top = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                category.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = if (category.hidden) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.primary,
-            )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onToggleExpanded)
+                .padding(vertical = 4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    category.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (category.hidden) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse ${category.name}" else "Expand ${category.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 buildString {
                     append(category.searchArea.ifBlank { "No search area" })
@@ -520,6 +549,7 @@ private fun CategoryHeader(
         Text("Show on main screen", modifier = Modifier.weight(1f))
         Switch(checked = !category.hidden, onCheckedChange = { onToggleHidden() })
     }
+    if (!expanded) return
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -646,6 +676,105 @@ private fun AddressPickerDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+/** Colors for each Cuisine tab button, in one section that starts collapsed. */
+@Composable
+private fun CuisineColorsSection(data: AppData, onChange: (AppData) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    // Every cuisine in any category, hidden ones included, so colors can be set ahead of time.
+    val cuisines = cuisineGroups(data.categories.map { it.copy(hidden = false) }).map { it.name }
+
+    Column(modifier = Modifier.padding(bottom = if (isOpen) 12.dp else 0.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { isOpen = !isOpen }
+                .padding(start = 24.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Cuisine buttons",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                if (isOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (isOpen) "Collapse cuisine buttons" else "Expand cuisine buttons",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isOpen) {
+            if (cuisines.isEmpty()) {
+                Text(
+                    "No cuisines yet. Tap a restaurant in a category to set its cuisine.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            } else {
+                Text(
+                    "Tap a cuisine to change its colors.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+            cuisines.forEach { cuisine ->
+                val style = data.cuisineColors[cuisineKey(cuisine)]
+                Button(
+                    onClick = { editing = cuisine },
+                    colors = buttonColors(style?.buttonColor, style?.textColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                ) { Text(cuisine) }
+            }
+        }
+    }
+
+    editing?.let { cuisine ->
+        val key = cuisineKey(cuisine)
+        val current = data.cuisineColors[key] ?: ButtonStyle()
+        var buttonColor by remember(key) { mutableStateOf(current.buttonColor) }
+        var textColor by remember(key) { mutableStateOf(current.textColor) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("$cuisine button") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ColorPicker("Button color", buttonColor) { buttonColor = it }
+                    Spacer(Modifier.height(12.dp))
+                    ColorPicker("Text color", textColor) { textColor = it }
+                    Spacer(Modifier.height(16.dp))
+                    Text("Preview", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {},
+                        colors = buttonColors(buttonColor, textColor),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(cuisine) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val style = ButtonStyle(buttonColor, textColor)
+                    onChange(
+                        data.copy(
+                            cuisineColors = if (style == ButtonStyle()) data.cuisineColors - key
+                            else data.cuisineColors + (key to style)
+                        )
+                    )
+                    editing = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 /** Colors for the "I'm Feeling Lucky" button. Its name can't be changed. */
