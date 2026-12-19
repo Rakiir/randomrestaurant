@@ -1,5 +1,5 @@
-# randomrestaurant
-An Android app to solve the "I don't know, where do you want to eat" issue my girlfriend and I have.
+# Random Restaurant
+An Android app to solve the "I don't know, where do you want to eat" issue my wife and I sonetimes have.
 
 The app starts empty: open settings (bottom right) to add your categories and restaurants.
 
@@ -9,7 +9,7 @@ The main screen has two tabs. **Location** has a button for each category (like 
 + **Menu**, which opens a Google search for its menu.
 + **Hours** for every day of the week, from Google (needs a Places API key, see below).
 
-With a Places API key, the app only picks restaurants that are open now or open within 30 minutes. You can change the minutes, or turn this off, in settings.
+With a Google Places API key, the app only picks restaurants that are open now or open within 30 minutes. You can change the minutes, or turn this off, in settings.
 
 Tap the settings button in the bottom right to:
 
